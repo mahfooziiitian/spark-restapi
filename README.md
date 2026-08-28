@@ -130,6 +130,16 @@ All configuration is passed via `.option(key, value)` (read) / `.option(key, val
   transaction protocol, so `BatchWrite.abort` is a no-op — design target endpoints to be
   idempotent (e.g. upsert-by-id) so retried Spark tasks are safe.
 
+## Examples
+
+See [`examples/`](examples/) for runnable sample apps (no cluster required — plain `sbt run`)
+covering reads with explicit/inferred schema, pagination, auth, writes, incremental ingestion
+(filter pushdown → `since` param), and retry/rate-limit behavior:
+
+```bash
+sbt "examples/runMain io.github.sparkrestapi.examples.ReadBasicExample"
+```
+
 ## Building & testing
 
 ```bash
