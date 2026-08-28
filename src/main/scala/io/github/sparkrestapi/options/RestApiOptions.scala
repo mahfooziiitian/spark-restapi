@@ -4,18 +4,31 @@ import org.apache.spark.sql.util.CaseInsensitiveStringMap
 
 import scala.jdk.CollectionConverters._
 
-/** Strongly typed view over the raw `CaseInsensitiveStringMap` options passed by Spark
-  * (`.option(...)` calls / table properties). Centralizes all configuration keys supported
-  * by the REST API data source so the rest of the codebase never has to parse raw strings.
+/** Strongly typed view over the raw options passed by Spark (`.option(...)` calls / table
+  * properties). Centralizes all configuration keys supported by the REST API data source so the
+  * rest of the codebase never has to parse raw strings.
+  *
+  * Fixed option names (e.g. `url`, `auth.type`, `pagination.limit`) are matched case-insensitively,
+  * matching Spark's own `CaseInsensitiveStringMap` semantics. Dynamic, prefix-based options whose
+  * suffix is meaningful to the target API — `headers.<Name>` and `query.<Name>` — preserve the
+  * original casing of that suffix, since HTTP header names and query parameter names are often
+  * case-sensitive to the server (e.g. `query.userId` must be sent as `userId`, not `userid`).
   */
 case class RestApiOptions(props: Map[String, String]) extends Serializable {
 
-  private def get(key: String): Option[String] = props.get(key.toLowerCase)
+  private def get(key: String): Option[String] = props.find(_._1.equalsIgnoreCase(key)).map(_._2)
   private def getOrElse(key: String, default: String): String = get(key).getOrElse(default)
   private def getInt(key: String, default: Int): Int = get(key).map(_.toInt).getOrElse(default)
   private def getLong(key: String, default: Long): Long = get(key).map(_.toLong).getOrElse(default)
   private def getDouble(key: String, default: Double): Double = get(key).map(_.toDouble).getOrElse(default)
   private def getBoolean(key: String, default: Boolean): Boolean = get(key).map(_.toBoolean).getOrElse(default)
+
+  /** Returns entries whose key case-insensitively starts with `prefix`, keyed by the
+    * original-case remainder of the key (i.e. everything after the prefix). */
+  private def withPrefix(prefix: String): Map[String, String] =
+    props.collect { case (k, v) if k.length > prefix.length && k.substring(0, prefix.length).equalsIgnoreCase(prefix) =>
+      k.substring(prefix.length) -> v
+    }
 
   // ---- Endpoint ----
   def url: String = get("url").getOrElse(
@@ -24,10 +37,8 @@ case class RestApiOptions(props: Map[String, String]) extends Serializable {
   def dataPath: String = getOrElse("dataPath", "$") // JSON path to the array/object of records in the response body
   def timeoutConnectMs: Long = getLong("timeout.connectMs", 10000L)
   def timeoutReadMs: Long = getLong("timeout.readMs", 30000L)
-  def headers: Map[String, String] =
-    props.collect { case (k, v) if k.startsWith("headers.") => k.stripPrefix("headers.") -> v }
-  def queryParams: Map[String, String] =
-    props.collect { case (k, v) if k.startsWith("query.") => k.stripPrefix("query.") -> v }
+  def headers: Map[String, String] = withPrefix("headers.")
+  def queryParams: Map[String, String] = withPrefix("query.")
 
   // ---- Auth ----
   def authType: String = getOrElse("auth.type", "none").toLowerCase
@@ -87,8 +98,7 @@ case class RestApiOptions(props: Map[String, String]) extends Serializable {
 
 object RestApiOptions {
   def apply(map: CaseInsensitiveStringMap): RestApiOptions =
-    fromRawMap(map.asCaseSensitiveMap().asScala.toMap)
+    RestApiOptions(map.asCaseSensitiveMap().asScala.toMap)
 
-  def fromRawMap(raw: Map[String, String]): RestApiOptions =
-    RestApiOptions(raw.map { case (k, v) => k.toLowerCase -> v })
+  def fromRawMap(raw: Map[String, String]): RestApiOptions = RestApiOptions(raw)
 }
