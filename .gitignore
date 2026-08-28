@@ -14,3 +14,4 @@ project/target/
 hs_err_pid*
 .vscode/
 project/metals.sbt
+sbt-launch.jar
